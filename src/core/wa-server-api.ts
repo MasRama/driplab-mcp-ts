@@ -37,13 +37,54 @@ export interface QueueStatsResponse {
   has_source_column: boolean;
 }
 
+export interface InstanceHealthResponse {
+  window_days: number;
+  since_ms: number;
+  generated_at: number;
+  queue: {
+    total: number;
+    delivered: number;
+    failed: number;
+    waiting: number;
+    failed_rate: number;
+    by_status: Record<string, number>;
+    by_source: Record<string, number>;
+  };
+  agent: {
+    has_agent_tables: boolean;
+    is_active: boolean;
+    reasoning_level: string | null;
+    runs_total: number;
+    runs_by_status: Record<string, number>;
+    failed_runs: number;
+    fallback_runs: number;
+    failed_rate: number;
+    avg_latency_ms: number | null;
+    p95_latency_ms: number | null;
+    avg_queue_wait_ms: number | null;
+    top_errors: Array<{ error: string; count: number }>;
+    open_knowledge_gaps: number;
+    conversations_by_status: Record<string, number>;
+  };
+  features: Record<string, number | boolean>;
+}
+
+function buildEngineHeaders(whatsappId?: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (whatsappId) headers["whatsapp-id"] = whatsappId;
+  if (process.env.INTERNAL_API_TOKEN) {
+    headers["x-internal-api-token"] = process.env.INTERNAL_API_TOKEN;
+  }
+  return headers;
+}
+
 /**
  * Fetch queue stats from a WA server instance via HTTP.
  * Returns null if the instance is unreachable (offline, sleep, etc).
  */
 export async function fetchQueueStats(
   connectUrl: string,
-  opts: { dateFrom?: string | null; dateTo?: string | null } = {}
+  opts: { dateFrom?: string | null; dateTo?: string | null; whatsappId?: string } = {}
 ): Promise<QueueStatsResponse | null> {
   try {
     const url = new URL(`${connectUrl}/api/queue/stats`);
@@ -55,7 +96,7 @@ export async function fetchQueueStats(
 
     const res = await fetch(url.toString(), {
       signal: controller.signal,
-      headers: { Accept: "application/json" },
+      headers: buildEngineHeaders(opts.whatsappId),
     });
     clearTimeout(timer);
 
@@ -64,6 +105,35 @@ export async function fetchQueueStats(
     return data;
   } catch {
     // Instance offline, timeout, DNS error, etc — not an error, just unreachable
+    return null;
+  }
+}
+
+/**
+ * Fetch operational health & feature adoption summary from a WA server instance.
+ * Calls GET {connect_url}/api/stats/health?days=7 (PII-free).
+ */
+export async function fetchInstanceHealth(
+  connectUrl: string,
+  whatsappId: string,
+  opts: { days?: number } = {}
+): Promise<InstanceHealthResponse | null> {
+  try {
+    const url = new URL(`${connectUrl}/api/stats/health`);
+    if (opts.days) url.searchParams.set("days", String(opts.days));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+
+    const res = await fetch(url.toString(), {
+      signal: controller.signal,
+      headers: buildEngineHeaders(whatsappId),
+    });
+    clearTimeout(timer);
+
+    if (!res.ok || res.status >= 500) return null;
+    return (await res.json()) as InstanceHealthResponse;
+  } catch {
     return null;
   }
 }
@@ -83,7 +153,7 @@ export async function fetchQueueStatsBatch(
   for (let i = 0; i < devices.length; i += chunkSize) {
     const chunk = devices.slice(i, i + chunkSize);
     const settled = await Promise.allSettled(
-      chunk.map((d) => fetchQueueStats(d.connect_url, opts))
+      chunk.map((d) => fetchQueueStats(d.connect_url, { ...opts, whatsappId: d.id }))
     );
     settled.forEach((s, idx) => {
       if (s.status === "fulfilled" && s.value !== null) {

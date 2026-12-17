@@ -1,12 +1,14 @@
 /**
  * Dripsender MCP server — read-only analytics over the Dripsender SQLite database.
- * 23 tools, all prefixed `dripsender_`.
+ * 32 tools, all prefixed `dripsender_`.
  */
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as q from "./core/queries.ts";
 import * as dq from "./core/dripsender-queries.ts";
+import * as mq from "./core/message-queries.ts";
+import * as iq from "./core/intelligence-queries.ts";
 import {
   type ServerConfig,
   camelArgs,
@@ -375,6 +377,169 @@ server.registerTool(
     }),
   },
   async (args) => ({ content: [{ type: "text", text: json(dq.listTrainingDataFiles(getDb(), camelArgs(args))) }] })
+);
+
+// -- message analytics (WA server HTTP API + portal counters) ----------------
+
+const waServerDbDir = process.env.DRIPSENDER_WA_SERVER_DB_DIR || "";
+
+server.registerTool(
+  "dripsender_message_stats",
+  {
+    description:
+      "Aggregate outbound WhatsApp message counts per Dripsender user (paid vs free). Combines portal persistent counters (total_sent_count, chat_ai_sent_count) with WA server queue scan via HTTP (GET {connect_url}/api/queue/stats).",
+    inputSchema: z.object({
+      paid_only: z.boolean().optional().nullable(),
+      free_only: z.boolean().optional().nullable(),
+      date_from: z.string().optional().nullable(),
+      date_to: z.string().optional().nullable(),
+      limit: z.number().optional().default(50),
+      offset: z.number().optional().default(0),
+    }),
+  },
+  async (args) => ({
+    content: [{ type: "text", text: json(await mq.messageStatsByUser(getDb(), waServerDbDir, camelArgs(args))) }],
+  })
+);
+
+server.registerTool(
+  "dripsender_device_message_stats",
+  {
+    description:
+      "Per-device Dripsender WhatsApp message breakdown by status, source, daily counts (last 30 days), and recent messages via HTTP (GET {connect_url}/api/queue/stats), plus portal persistent counters.",
+    inputSchema: z.object({
+      whatsapp_id: z.string(),
+      date_from: z.string().optional().nullable(),
+      date_to: z.string().optional().nullable(),
+      recent_limit: z.number().optional().default(20),
+    }),
+  },
+  async (args) => ({
+    content: [
+      {
+        type: "text",
+        text: json(await mq.deviceMessageStats(getDb(), waServerDbDir, args.whatsapp_id, camelArgs(args))),
+      },
+    ],
+  })
+);
+
+// -- dripsender intelligence & telemetry -------------------------------------
+
+server.registerTool(
+  "dripsender_instance_health",
+  {
+    description:
+      "Fetch PII-free operational health & feature adoption summary for a Dripsender WA device from its engine (GET {connect_url}/api/stats/health?days=7): queue failed rate, Agent AI run failures/latency/knowledge gaps, and active feature counts.",
+    inputSchema: z.object({
+      whatsapp_id: z.string(),
+      days: z.number().optional().default(7),
+    }),
+  },
+  async (args) => ({
+    content: [{ type: "text", text: json(await iq.getInstanceHealth(getDb(), args.whatsapp_id, args.days)) }],
+  })
+);
+
+server.registerTool(
+  "dripsender_weekly_snapshots",
+  {
+    description:
+      "List weekly point-in-time user snapshots (weekly_user_snapshots) with health_score, risk_segment, 7-day deltas, disconnects, agent_runs, and days_to_expiry. Defaults to the latest week_start.",
+    inputSchema: z.object({
+      week_start: z.string().optional().nullable(),
+      user_id: z.string().optional().nullable(),
+      risk_segment: z.string().optional().nullable(),
+      max_health_score: z.number().optional().nullable(),
+      max_days_to_expiry: z.number().optional().nullable(),
+      limit: z.number().optional().default(50),
+      offset: z.number().optional().default(0),
+    }),
+  },
+  async (args) => ({ content: [{ type: "text", text: json(iq.listWeeklySnapshots(getDb(), camelArgs(args))) }] })
+);
+
+server.registerTool(
+  "dripsender_intelligence_reports",
+  {
+    description:
+      "List saved Dripsender Intelligence reports (weekly/daily/ex_user) with executive summaries, metrics, SQL query counts, token usage, and USD cost.",
+    inputSchema: z.object({
+      kind: z.string().optional().nullable(),
+      include_markdown: z.boolean().optional().default(false),
+      limit: z.number().optional().default(20),
+      offset: z.number().optional().default(0),
+    }),
+  },
+  async (args) => ({ content: [{ type: "text", text: json(iq.listIntelligenceReports(getDb(), camelArgs(args))) }] })
+);
+
+server.registerTool(
+  "dripsender_intelligence_actions",
+  {
+    description:
+      "List Dripsender Intelligence Weekly Action Plan items with PIC assignee, priority (p0-p3), rationale, estimated IDR impact, status (open|in_progress|done|skipped), outcome_note, and next-week evaluation_verdict.",
+    inputSchema: z.object({
+      report_id: z.string().optional().nullable(),
+      assignee: z.string().optional().nullable(),
+      status: z.string().optional().nullable(),
+      priority: z.string().optional().nullable(),
+      limit: z.number().optional().default(50),
+      offset: z.number().optional().default(0),
+    }),
+  },
+  async (args) => ({ content: [{ type: "text", text: json(iq.listIntelligenceActions(getDb(), camelArgs(args))) }] })
+);
+
+server.registerTool(
+  "dripsender_error_telemetry",
+  {
+    description:
+      "Summarize portal HTTP 5xx errors (portal_error_logs) grouped by route & status code plus recent scrubbed entries. Useful for detecting silent technical friction before users contact CS.",
+    inputSchema: z.object({
+      user_id: z.string().optional().nullable(),
+      path: z.string().optional().nullable(),
+      date_from: z.string().optional().nullable(),
+      date_to: z.string().optional().nullable(),
+      limit: z.number().optional().default(50),
+    }),
+  },
+  async (args) => ({ content: [{ type: "text", text: json(iq.errorTelemetrySummary(getDb(), camelArgs(args))) }] })
+);
+
+server.registerTool(
+  "dripsender_subscription_events",
+  {
+    description:
+      "List immutable plan & token lifecycle events (subscription_events): new, renew, upgrade, downgrade, token_topup, suspend, unsuspend.",
+    inputSchema: z.object({
+      user_id: z.string().optional().nullable(),
+      event_type: z.string().optional().nullable(),
+      date_from: z.string().optional().nullable(),
+      date_to: z.string().optional().nullable(),
+      limit: z.number().optional().default(50),
+      offset: z.number().optional().default(0),
+    }),
+  },
+  async (args) => ({ content: [{ type: "text", text: json(iq.listSubscriptionEvents(getDb(), camelArgs(args))) }] })
+);
+
+server.registerTool(
+  "dripsender_support_notes",
+  {
+    description:
+      "List internal CS complaint, churn_reason, rescue_followup, and feedback notes (support_churn_notes) to correlate technical signals with real customer conversations.",
+    inputSchema: z.object({
+      user_id: z.string().optional().nullable(),
+      kind: z.string().optional().nullable(),
+      category: z.string().optional().nullable(),
+      date_from: z.string().optional().nullable(),
+      date_to: z.string().optional().nullable(),
+      limit: z.number().optional().default(50),
+      offset: z.number().optional().default(0),
+    }),
+  },
+  async (args) => ({ content: [{ type: "text", text: json(iq.listSupportChurnNotes(getDb(), camelArgs(args))) }] })
 );
 
 // -- entry -------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # Tools Reference — driplab-mcp
 
-Daftar lengkap semua tool yang tersedia di kedua MCP server. Total **49 tools** (26 Wajom + 23 Dripsender).
+Daftar lengkap semua tool yang tersedia di kedua MCP server. Total **58 tools** (26 Wajom + 32 Dripsender).
 
 Semua tool read-only. Timestamps di-convert dari epoch-ms ke ISO-8601 UTC. Kolom sensitif (password, api_key, token) di-strip sebelum output.
 
@@ -310,7 +310,7 @@ Per-device message breakdown by status (sent/read/failed/waiting/sending/stop), 
 
 ---
 
-## Dripsender MCP Server (23 tools)
+## Dripsender MCP Server (32 tools)
 
 Currency: **IDR** (Indonesian Rupiah).
 
@@ -557,6 +557,18 @@ List Chat AI training data files per WhatsApp device. Track file processing stat
 | `status` | string | optional | — |
 | `limit` | number | optional | 50 |
 | `offset` | number | optional | 0 |
+
+### Dripsender Message Analytics & Intelligence (9 tools)
+
+- **`dripsender_message_stats`** — Aggregate outbound message counts per user (portal persistent counters + WA engine `/api/queue/stats`).
+- **`dripsender_device_message_stats`** — Per-device message breakdown by status, source, 30-day daily counts, and recent queue rows.
+- **`dripsender_instance_health`** — PII-free operational health & feature adoption from `GET {connect_url}/api/stats/health?days=7`.
+- **`dripsender_weekly_snapshots`** — Weekly user snapshots (`weekly_user_snapshots`) with `health_score`, `risk_segment`, 7d deltas, and `days_to_expiry`.
+- **`dripsender_intelligence_reports`** — Saved Weekly/Daily Dripsender Intelligence reports with token usage & USD cost.
+- **`dripsender_intelligence_actions`** — Weekly Action Plan items with PIC `assignee`, `priority`, `status`, `outcome_note`, and `evaluation_verdict`.
+- **`dripsender_error_telemetry`** — Portal HTTP 5xx summary (`portal_error_logs`) grouped by route & status code.
+- **`dripsender_subscription_events`** — Immutable plan & token lifecycle log (`subscription_events`).
+- **`dripsender_support_notes`** — Internal CS complaint & churn reason notes (`support_churn_notes`).
 
 ---
 

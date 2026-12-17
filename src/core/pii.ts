@@ -146,6 +146,38 @@ const ALLOWED_COLUMNS: Record<string, string[]> = {
     "id", "plan_id", "whatsapp_id", "list_id", "list_name", "is_active",
     "created_at", "updated_at",
   ],
+  portal_error_logs: [
+    "id", "user_id", "method", "path", "status_code", "error_code",
+    "error_message", "duration_ms", "created_at",
+  ],
+  subscription_events: [
+    "id", "user_id", "sale_id", "event_type", "from_plan_id", "to_plan_id",
+    "amount", "membership_before", "membership_after", "meta_json", "created_at",
+  ],
+  support_churn_notes: [
+    "id", "user_id", "whatsapp_id", "kind", "category", "severity",
+    "summary", "recorded_by", "created_at",
+  ],
+  weekly_user_snapshots: [
+    "id", "week_start", "user_id", "plan_id", "is_annual", "paid_user",
+    "membership_date", "days_to_expiry", "chat_gpt_token", "connected_devices",
+    "total_devices", "total_sent_count", "chat_ai_sent_count", "delta_sent_7d",
+    "delta_chat_ai_7d", "disconnects_7d", "logouts_7d", "agent_runs_7d",
+    "agent_failed_7d", "agent_charged_tokens_7d", "queue_failed_7d",
+    "portal_errors_7d", "activity_events_7d", "active_features_json",
+    "health_score", "risk_segment", "created_at",
+  ],
+  intelligence_reports: [
+    "id", "kind", "period_start", "period_end", "model", "strategist_model",
+    "executive_summary", "report_markdown", "metrics_json", "sql_queries_run",
+    "tokens_in", "tokens_cached", "tokens_out", "cost_usd", "created_at",
+  ],
+  intelligence_actions: [
+    "id", "report_id", "assignee", "priority", "category", "title",
+    "rationale", "evidence_json", "target_user_ids_json", "estimated_impact_idr",
+    "success_metric", "status", "outcome_note", "evaluated_by_report_id",
+    "evaluation_verdict", "created_at", "updated_at",
+  ],
 };
 
 export function stripPii(rows: Row[], table: string): Row[] {
